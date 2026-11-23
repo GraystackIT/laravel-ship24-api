@@ -34,6 +34,7 @@ class CreateAndTrackRequest extends Request implements HasBody
         private readonly ?string $recipientEmail = null,
         private readonly ?string $recipientName = null,
         private readonly ?bool $restrictTrackingToCourierCode = null,
+        private readonly ?string $recipientPhone = null,
     ) {}
 
     public function resolveEndpoint(): string
@@ -97,6 +98,10 @@ class CreateAndTrackRequest extends Request implements HasBody
 
         if ($this->recipientName !== null) {
             $recipient['name'] = $this->recipientName;
+        }
+
+        if ($this->recipientPhone !== null) {
+            $recipient['phone'] = $this->recipientPhone;
         }
 
         if ($recipient !== []) {

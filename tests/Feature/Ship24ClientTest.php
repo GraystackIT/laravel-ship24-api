@@ -758,3 +758,99 @@ it('defaults aiPredictiveDeliveryDate to null when the add-on is not subscribed'
     expect($delivery->aiPredictiveDeliveryFrom)->toBeNull()
         ->and($delivery->aiPredictiveDeliveryTo)->toBeNull();
 });
+
+// ── Recipient phone and error details (2026-11-23) ─────────────────────────────
+
+it('sends the recipient phone when creating a tracker', function () {
+    $mockClient = new MockClient([
+        CreateTrackerRequest::class => MockResponse::make(['data' => ['tracker' => makeTracker()]], 201),
+    ]);
+
+    $connector = app(Ship24Connector::class);
+    $connector->withMockClient($mockClient);
+
+    (new Ship24Client($connector))->createTracker('1Z999AA10123456784', recipientName: 'Marc', recipientPhone: '+8612345678910');
+
+    $body = $mockClient->getLastRequest()->body()->all();
+
+    expect($body['recipient'])->toBe(['name' => 'Marc', 'phone' => '+8612345678910']);
+});
+
+it('sends the recipient phone for createAndTrack', function () {
+    $mockClient = new MockClient([
+        CreateAndTrackRequest::class => MockResponse::make(['data' => ['trackings' => [makeTracking()]]], 200),
+    ]);
+
+    $connector = app(Ship24Connector::class);
+    $connector->withMockClient($mockClient);
+
+    (new Ship24Client($connector))->createAndTrack('1Z999AA10123456784', recipientPhone: '+491701234567');
+
+    expect($mockClient->getLastRequest()->body()->all()['recipient'])->toBe(['phone' => '+491701234567']);
+});
+
+it('reads the recipient the update endpoint returns', function () {
+    $mockClient = new MockClient([
+        UpdateTrackerRequest::class => MockResponse::make([
+            'data' => ['tracker' => array_merge(makeTracker(), ['recipient' => ['name' => 'Marc', 'phone' => '+8612345678910']])],
+        ], 200),
+    ]);
+
+    $connector = app(Ship24Connector::class);
+    $connector->withMockClient($mockClient);
+
+    $tracker = (new Ship24Client($connector))->updateTracker('trk_abc123', ['recipient' => ['phone' => '+8612345678910']]);
+
+    expect($tracker->recipientName)->toBe('Marc')
+        ->and($tracker->recipientPhone)->toBe('+8612345678910');
+});
+
+it('carries the error codes Ship24 answered with', function () {
+    $mockClient = new MockClient([
+        UpdateTrackerRequest::class => MockResponse::make([
+            'errors' => [['code' => 'tracker_not_updatable', 'message' => 'The Tracker can not be updated.']],
+            'data'   => null,
+        ], 400),
+    ]);
+
+    $connector = app(Ship24Connector::class);
+    $connector->withMockClient($mockClient);
+
+    try {
+        (new Ship24Client($connector))->updateTracker('trk_abc123', ['courierCode' => ['fedex']]);
+        $this->fail('No exception was thrown.');
+    } catch (Ship24ApiException $e) {
+        expect($e->getCode())->toBe(400)
+            ->and($e->getMessage())->toBe('Ship24 API returned HTTP 400 for updateTracker: trk_abc123')
+            ->and($e->errorCodes())->toBe(['tracker_not_updatable'])
+            ->and($e->hasErrorCode('tracker_not_updatable'))->toBeTrue()
+            ->and($e->errors[0]['message'])->toBe('The Tracker can not be updated.')
+            ->and($e->isRateLimited())->toBeFalse();
+    }
+});
+
+it('carries Retry-After on a 429', function () {
+    $mockClient = new MockClient([
+        SearchTrackingRequest::class => MockResponse::make(['errors' => [], 'data' => null], 429, ['Retry-After' => '1']),
+    ]);
+
+    $connector = app(Ship24Connector::class);
+    $connector->withMockClient($mockClient);
+
+    try {
+        (new Ship24Client($connector))->searchByTrackingNumber('1Z999AA10123456784');
+        $this->fail('No exception was thrown.');
+    } catch (Ship24ApiException $e) {
+        expect($e->isRateLimited())->toBeTrue()
+            ->and($e->retryAfter)->toBe(1)
+            ->and($e->errors)->toBe([]);
+    }
+});
+
+it('still builds the exception the way callers construct it directly', function () {
+    $e = new Ship24ApiException('failed', 500);
+
+    expect($e->errors)->toBe([])
+        ->and($e->retryAfter)->toBeNull()
+        ->and($e->errorCodes())->toBe([]);
+});

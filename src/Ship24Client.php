@@ -49,6 +49,7 @@ class Ship24Client
      * @param  string|null $recipientEmail
      * @param  string|null $recipientName
      * @param  bool|null   $restrictTrackingToCourierCode
+     * @param  string|null $recipientPhone  Recipient phone (max 30 chars); some couriers need it to return tracking data
      * @return Tracker
      *
      * @throws Ship24ApiException
@@ -69,6 +70,7 @@ class Ship24Client
         ?string $recipientEmail = null,
         ?string $recipientName = null,
         ?bool $restrictTrackingToCourierCode = null,
+        ?string $recipientPhone = null,
     ): Tracker {
         Log::info('Ship24: creating tracker', ['trackingNumber' => $trackingNumber]);
 
@@ -89,6 +91,7 @@ class Ship24Client
                 recipientEmail: $recipientEmail,
                 recipientName: $recipientName,
                 restrictTrackingToCourierCode: $restrictTrackingToCourierCode,
+                recipientPhone: $recipientPhone,
             ));
         } catch (RequestException $e) {
             Log::error('Ship24: createTracker failed', [
@@ -97,11 +100,7 @@ class Ship24Client
                 'body'           => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for createTracker: {$trackingNumber}",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for createTracker: {$trackingNumber}");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in createTracker', ['message' => $e->getMessage()]);
 
@@ -143,11 +142,7 @@ class Ship24Client
                 'body'      => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for getTracker: {$trackerId}",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for getTracker: {$trackerId}");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in getTracker', ['message' => $e->getMessage()]);
 
@@ -190,11 +185,7 @@ class Ship24Client
                 'body'   => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for listTrackers",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for listTrackers");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in listTrackers', ['message' => $e->getMessage()]);
 
@@ -256,11 +247,7 @@ class Ship24Client
                 'body'   => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for bulkCreateTrackers",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for bulkCreateTrackers");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in bulkCreateTrackers', ['message' => $e->getMessage()]);
 
@@ -303,6 +290,7 @@ class Ship24Client
      * @param  string|null $recipientEmail
      * @param  string|null $recipientName
      * @param  bool|null   $restrictTrackingToCourierCode
+     * @param  string|null $recipientPhone  Recipient phone (max 30 chars); some couriers need it to return tracking data
      * @return TrackingResult
      *
      * @throws Ship24ApiException
@@ -323,6 +311,7 @@ class Ship24Client
         ?string $recipientEmail = null,
         ?string $recipientName = null,
         ?bool $restrictTrackingToCourierCode = null,
+        ?string $recipientPhone = null,
     ): TrackingResult {
         Log::info('Ship24: create and track', ['trackingNumber' => $trackingNumber]);
 
@@ -343,6 +332,7 @@ class Ship24Client
                 recipientEmail: $recipientEmail,
                 recipientName: $recipientName,
                 restrictTrackingToCourierCode: $restrictTrackingToCourierCode,
+                recipientPhone: $recipientPhone,
             ));
         } catch (RequestException $e) {
             Log::error('Ship24: createAndTrack failed', [
@@ -351,11 +341,7 @@ class Ship24Client
                 'body'           => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for createAndTrack: {$trackingNumber}",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for createAndTrack: {$trackingNumber}");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in createAndTrack', ['message' => $e->getMessage()]);
 
@@ -383,8 +369,9 @@ class Ship24Client
      * @param  array<string, mixed> $updates    Updatable fields: isSubscribed, courierCode,
      *                                          originCountryCode, destinationCountryCode,
      *                                          destinationPostCode, shippingDate, courierName,
-     *                                          trackingUrl, recipient (only recipient.name is
-     *                                          patchable — recipient.email is not). Once a
+     *                                          trackingUrl, recipient (recipient.name and
+     *                                          recipient.phone — recipient.email is not
+     *                                          patchable). Once a
      *                                          tracker has gathered shipment data, courierCode,
      *                                          originCountryCode, destinationCountryCode, and
      *                                          shippingDate can no longer be changed.
@@ -411,11 +398,7 @@ class Ship24Client
                 'body'      => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for updateTracker: {$trackerId}",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for updateTracker: {$trackerId}");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in updateTracker', ['message' => $e->getMessage()]);
 
@@ -457,11 +440,7 @@ class Ship24Client
                 'body'      => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for getTrackingResults: {$trackerId}",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for getTrackingResults: {$trackerId}");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in getTrackingResults', ['message' => $e->getMessage()]);
 
@@ -505,11 +484,7 @@ class Ship24Client
                 'body'           => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for getTrackingResultsByTrackingNumber: {$trackingNumber}",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for getTrackingResultsByTrackingNumber: {$trackingNumber}");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in getTrackingResultsByTrackingNumber', ['message' => $e->getMessage()]);
 
@@ -574,11 +549,7 @@ class Ship24Client
                 'body'           => substr($e->getResponse()->body(), 0, 500),
             ]);
 
-            throw new Ship24ApiException(
-                "Ship24 API returned HTTP {$e->getResponse()->status()} for searchByTrackingNumber: {$trackingNumber}",
-                $e->getResponse()->status(),
-                $e
-            );
+            throw Ship24ApiException::fromRequestException($e, "Ship24 API returned HTTP {$e->getResponse()->status()} for searchByTrackingNumber: {$trackingNumber}");
         } catch (\Throwable $e) {
             Log::error('Ship24: unexpected error in searchByTrackingNumber', ['message' => $e->getMessage()]);
 

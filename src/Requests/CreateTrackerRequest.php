@@ -34,6 +34,7 @@ class CreateTrackerRequest extends Request implements HasBody
      * @param string|null $recipientEmail
      * @param string|null $recipientName
      * @param bool|null   $restrictTrackingToCourierCode
+     * @param string|null $recipientPhone  Recipient phone (max 30 chars); some couriers need it
      */
     public function __construct(
         private readonly string $trackingNumber,
@@ -51,6 +52,7 @@ class CreateTrackerRequest extends Request implements HasBody
         private readonly ?string $recipientEmail = null,
         private readonly ?string $recipientName = null,
         private readonly ?bool $restrictTrackingToCourierCode = null,
+        private readonly ?string $recipientPhone = null,
     ) {}
 
     /**
@@ -120,6 +122,10 @@ class CreateTrackerRequest extends Request implements HasBody
 
         if ($this->recipientName !== null) {
             $recipient['name'] = $this->recipientName;
+        }
+
+        if ($this->recipientPhone !== null) {
+            $recipient['phone'] = $this->recipientPhone;
         }
 
         if ($recipient !== []) {

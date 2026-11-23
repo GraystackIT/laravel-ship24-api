@@ -74,6 +74,9 @@ echo $tracker->trackingNumber;  // 1Z999AA10123456784
 echo $tracker->isTracked;       // true
 ```
 
+`createTracker()` takes the same optional fields as `createAndTrack()` below, including
+`recipientPhone` — some couriers only return tracking data when they get the recipient's phone.
+
 ---
 
 ### List all trackers (with pagination)
@@ -150,6 +153,7 @@ $result = $client->createAndTrack(
     recipientEmail:        'recipient@email.com', // optional
     recipientName:         'Marc',            // optional
     restrictTrackingToCourierCode: true,      // optional
+    recipientPhone:        '+8612345678910',  // optional (max 30) — some couriers need it to return data
 );
 
 echo $result->tracker->trackerId;
@@ -174,10 +178,11 @@ $tracker = $client->updateTracker('trk_abc123', [
     'courierCode'           => ['ups'],
     'courierName'           => 'UPS Standard',
     'trackingUrl'           => 'https://example.com/track',
-    'recipient'             => ['name' => 'Marc'], // only recipient.name is patchable
+    'recipient'             => ['name' => 'Marc', 'phone' => '+8612345678910'], // recipient.email is not patchable
 ]);
 
-echo $tracker->isSubscribed; // false
+echo $tracker->isSubscribed;   // false
+echo $tracker->recipientPhone; // +8612345678910 — the update response returns the recipient
 ```
 
 Throws `\InvalidArgumentException` if the updates array is empty. Once a tracker has gathered
@@ -317,7 +322,42 @@ The webhook handler automatically:
 1. Validates the `Authorization: Bearer <secret>` header (if a secret is configured)
 2. Iterates the `trackings` array in the payload
 3. Finds all `ship24_trackings` records matching each item's tracking number / tracker ID
-4. Updates them according to the configured `tracking_mode`
+4. Updates them according to the configured `tracking_mode` — for tracking updates only
+   (`metadata.topic` = `tracking/events`, or no topic). Items with any other topic never touch
+   the stored status.
+
+### Proof of Delivery webhooks
+
+With Ship24's **Proof of Delivery** add-on, Ship24 pushes the proof of a delivered shipment to
+your *Proof of Delivery Webhook URL* (topic `tracking/pod`). It may point at the same
+`/ship24/webhook` endpoint; it uses the same secret. The handler does not apply it to the stored
+tracking — it fires `GraystackIT\Ship24\Events\Ship24ProofOfDeliveryReceived` instead:
+
+```php
+use GraystackIT\Ship24\Events\Ship24ProofOfDeliveryReceived;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+
+Event::listen(function (Ship24ProofOfDeliveryReceived $event) {
+    if (! $event->isFound()) {
+        return; // the courier had no proof of delivery
+    }
+
+    if ($event->isFile()) {
+        // application/pdf, image/png or image/jpeg — the URL is valid for 7 days only.
+        Storage::disk('s3-private')->put(
+            "pod/{$event->trackingNumber}",
+            Http::get($event->downloadUrl)->body(),
+        );
+    } else {
+        // text/plain or text/html: the signatory name or a delivery note.
+        logger()->info('Signed by '.$event->text);
+    }
+
+    $event->trackings; // the matching ship24_trackings records (may be empty)
+});
+```
 
 ---
 
@@ -339,7 +379,7 @@ php artisan ship24:refresh 42
 
 | Class | Key properties |
 |---|---|
-| `Tracker` | `trackerId`, `trackingNumber`, `shipmentReference`, `clientTrackerId`, `courierCode[]`, `isSubscribed`, `isTracked`, `createdAt` |
+| `Tracker` | `trackerId`, `trackingNumber`, `shipmentReference`, `clientTrackerId`, `courierCode[]`, `isSubscribed`, `isTracked`, `createdAt`, `recipientName`/`recipientPhone` (update response only), `activeUntilDatetime` (deprecated, always null) |
 | `Shipment` | `shipmentId`, `statusCode`, `statusCategory`, `statusMilestone`, `originCountryCode`, `destinationCountryCode`, `delivery`, `trackingNumbers[]`, `recipient` |
 | `Delivery` | `estimatedDeliveryDate`, `courierEstimatedFrom`/`To`, `service`, `signedBy` (deprecated by Ship24), `aiPredictiveDeliveryFrom`/`To` (add-on only) |
 | `TrackingEvent` | `eventId`, `trackingNumber`, `occurrenceDatetime` (primary), `status`, `statusCode`, `statusCategory`, `statusMilestone`, `location`, `courierCode`, `sourceCode` |
@@ -375,8 +415,24 @@ try {
 } catch (Ship24ApiException $e) {
     logger()->error('Ship24 error: ' . $e->getMessage());
     // $e->getCode() returns the HTTP status code
+
+    // Ship24's own error codes, from the response's `errors` array:
+    if ($e->hasErrorCode('parcel_not_found')) {
+        // not visible at the courier yet — try again later, or pass more shipment details
+    }
+
+    $e->errors;       // [['code' => 'tracker_not_updatable', 'message' => '...'], ...]
+    $e->errorCodes(); // ['tracker_not_updatable']
+
+    if ($e->isRateLimited()) {
+        $wait = $e->retryAfter; // seconds, from Retry-After
+    }
 }
 ```
+
+Common codes: `validation_error`, `no_active_subscription`, `quota_limit_reached`,
+`tracker_not_found`, `tracker_not_updatable`, `shipping_date_outdated`, `parcel_not_found`,
+`request_conflict`, `tracker_conflict`, `bulk_create_limit_exceeded`.
 
 Input validation errors (empty bulk array, empty update fields, bulk > 100) throw `\InvalidArgumentException`.
 
@@ -400,12 +456,12 @@ Input validation errors (empty bulk array, empty update fields, bulk > 100) thro
 ## Testing
 
 ```bash
-# API client tests (no database required)
-vendor/bin/pest tests/Feature
-
-# Integration tests (require pdo_sqlite or pdo_mysql)
-vendor/bin/pest tests/Integration
+# The service provider refuses to boot without a key; any placeholder works.
+SHIP24_API_KEY=test-key vendor/bin/pest
 ```
+
+The webhook tests in `tests/Feature/ProofOfDeliveryWebhookTest.php` run the package migration
+on an in-memory SQLite database, so they need `pdo_sqlite`.
 
 Feature tests use Saloon's `MockClient` — no real API calls are made.
 

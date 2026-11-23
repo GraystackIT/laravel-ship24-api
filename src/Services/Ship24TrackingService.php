@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace GraystackIT\Ship24\Services;
 
 use GraystackIT\Ship24\Data\TrackingResult;
+use GraystackIT\Ship24\Events\Ship24ProofOfDeliveryReceived;
 use GraystackIT\Ship24\Models\Ship24Tracking;
 use GraystackIT\Ship24\Ship24Client;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -15,6 +18,16 @@ use Illuminate\Support\Facades\Log;
  */
 class Ship24TrackingService
 {
+    /**
+     * Webhook topic of a tracking update.
+     */
+    public const TOPIC_TRACKING_EVENTS = 'tracking/events';
+
+    /**
+     * Webhook topic of a proof of delivery (Proof of Delivery add-on).
+     */
+    public const TOPIC_PROOF_OF_DELIVERY = 'tracking/pod';
+
     /**
      * @param Ship24Client $client
      */
@@ -115,6 +128,11 @@ class Ship24TrackingService
     /**
      * Parse a raw Ship24 webhook payload and update all matching local tracking records.
      *
+     * Only tracking updates (`metadata.topic` = `tracking/events`, or no topic at
+     * all) are applied. A proof of delivery (`tracking/pod`) carries no shipment
+     * or events — applying it would blank the stored status — so it is announced
+     * as {@see Ship24ProofOfDeliveryReceived} instead. Any other topic is skipped.
+     *
      * @param  array<string, mixed> $payload
      * @return int Number of records updated
      */
@@ -129,9 +147,14 @@ class Ship24TrackingService
         $totalUpdated = 0;
 
         foreach ($trackings as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
             $trackerData    = $item['tracker'] ?? [];
             $trackingNumber = $trackerData['trackingNumber'] ?? null;
             $trackerId      = $trackerData['trackerId'] ?? null;
+            $topic          = $item['metadata']['topic'] ?? null;
 
             if (! $trackingNumber && ! $trackerId) {
                 continue;
@@ -141,6 +164,21 @@ class Ship24TrackingService
                 ->when($trackingNumber, fn ($q) => $q->where('tracking_number', $trackingNumber))
                 ->when($trackerId && ! $trackingNumber, fn ($q) => $q->orWhere('tracker_id', $trackerId))
                 ->get();
+
+            if ($topic === self::TOPIC_PROOF_OF_DELIVERY) {
+                $this->announceProofOfDelivery($item, $records);
+
+                continue;
+            }
+
+            if ($topic !== null && $topic !== self::TOPIC_TRACKING_EVENTS) {
+                Log::warning('Ship24: webhook item with an unknown topic skipped', [
+                    'topic'          => $topic,
+                    'trackingNumber' => $trackingNumber,
+                ]);
+
+                continue;
+            }
 
             if ($records->isEmpty()) {
                 continue;
@@ -175,5 +213,43 @@ class Ship24TrackingService
         }
 
         return $totalUpdated;
+    }
+
+    /**
+     * Announce a proof-of-delivery webhook item without touching the tracking records.
+     *
+     * @param  array<string, mixed>  $item  The `trackings[]` item of topic `tracking/pod`.
+     * @param  Collection<int, Ship24Tracking>  $records  The local tracking records of this shipment.
+     * @return void
+     */
+    private function announceProofOfDelivery(array $item, Collection $records): void
+    {
+        $tracker = is_array($item['tracker'] ?? null) ? $item['tracker'] : [];
+        $data    = is_array($item['data'] ?? null) ? $item['data'] : [];
+        $content = is_array($data['content'] ?? null) ? $data['content'] : [];
+
+        $nullableString = static fn (mixed $value): ?string => is_scalar($value) ? (string) $value : null;
+
+        $event = new Ship24ProofOfDeliveryReceived(
+            trackerId: (string) ($tracker['trackerId'] ?? ''),
+            trackingNumber: (string) ($tracker['trackingNumber'] ?? ''),
+            clientTrackerId: $nullableString($tracker['clientTrackerId'] ?? null),
+            status: (string) ($data['status'] ?? 'unavailable'),
+            courier: $nullableString($data['courier'] ?? null),
+            contentType: $nullableString($content['type'] ?? null),
+            text: $nullableString($content['text'] ?? null),
+            downloadUrl: $nullableString($content['downloadUrl'] ?? null),
+            trackings: $records,
+            payload: $item,
+        );
+
+        Log::info('Ship24: proof of delivery received', [
+            'trackingNumber' => $event->trackingNumber,
+            'status'         => $event->status,
+            'contentType'    => $event->contentType,
+            'records'        => $records->count(),
+        ]);
+
+        Event::dispatch($event);
     }
 }

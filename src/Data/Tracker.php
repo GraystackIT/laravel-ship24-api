@@ -18,7 +18,10 @@ class Tracker
      * @param string      $createdAt            ISO 8601 creation timestamp
      * @param bool        $isSubscribed         Whether the tracker is active
      * @param bool|null   $isTracked            Whether new data is being fetched
-     * @param string|null $activeUntilDatetime  Legacy field, may be absent in current responses
+     * @param string|null $activeUntilDatetime  Deprecated: no longer in Ship24's schema, always null
+     *                                          on current responses
+     * @param string|null $recipientName        Recipient name, returned by the update endpoint
+     * @param string|null $recipientPhone       Recipient phone, returned by the update endpoint
      */
     public function __construct(
         public readonly string $trackerId,
@@ -29,7 +32,10 @@ class Tracker
         public readonly string $createdAt,
         public readonly bool $isSubscribed,
         public readonly ?bool $isTracked,
+        /** @deprecated Ship24 no longer returns this field. */
         public readonly ?string $activeUntilDatetime,
+        public readonly ?string $recipientName = null,
+        public readonly ?string $recipientPhone = null,
     ) {}
 
     /**
@@ -39,6 +45,7 @@ class Tracker
     public static function fromArray(array $item): self
     {
         $courierCode = $item['courierCode'] ?? [];
+        $recipient   = is_array($item['recipient'] ?? null) ? $item['recipient'] : [];
 
         return new self(
             trackerId: (string) ($item['trackerId'] ?? ''),
@@ -50,6 +57,8 @@ class Tracker
             isSubscribed: (bool) ($item['isSubscribed'] ?? false),
             isTracked: isset($item['isTracked']) ? (bool) $item['isTracked'] : null,
             activeUntilDatetime: isset($item['activeUntilDatetime']) ? (string) $item['activeUntilDatetime'] : null,
+            recipientName: isset($recipient['name']) ? (string) $recipient['name'] : null,
+            recipientPhone: isset($recipient['phone']) ? (string) $recipient['phone'] : null,
         );
     }
 
@@ -68,6 +77,8 @@ class Tracker
             'isSubscribed'        => $this->isSubscribed,
             'isTracked'           => $this->isTracked,
             'activeUntilDatetime' => $this->activeUntilDatetime,
+            'recipientName'       => $this->recipientName,
+            'recipientPhone'      => $this->recipientPhone,
         ];
     }
 }

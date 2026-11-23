@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Second audit (2026-11-23), against the current OpenAPI spec and docs
+
+#### Fixed
+- **A Proof of Delivery webhook no longer wipes the stored status.** Ship24's Proof of Delivery
+  add-on pushes topic `tracking/pod` messages in the same `trackings[]` envelope, carrying `data`
+  (status, courier, file or text) instead of `shipment`/`events`, and its URL may point at the
+  same endpoint as tracking webhooks. `Ship24TrackingService::syncFromWebhookPayload()` treated it
+  as a tracking update with an empty shipment, so `applyResult()` set `status_code`,
+  `status_category`, `status_milestone` and `raw_shipment` to empty (and the events, in history
+  mode). Only items with `metadata.topic` = `tracking/events`, or no topic, are applied now. A
+  `tracking/pod` item fires the new `Events\Ship24ProofOfDeliveryReceived` event (tracker,
+  `status`, `courier`, `contentType`, `text`, `downloadUrl` and the matching records) and changes
+  nothing. Items with any other topic are logged and skipped. New constants
+  `Ship24TrackingService::TOPIC_TRACKING_EVENTS` and `TOPIC_PROOF_OF_DELIVERY`.
+- `createTracker()` and `createAndTrack()` take `recipientPhone`, sent as `recipient.phone`
+  (Ship24: "some couriers require it to return tracking data"). Trailing optional parameter on both
+  methods and both request classes. The `updateTracker()` docblock and README said only
+  `recipient.name` could be updated; `recipient.phone` can be as well.
+
+#### Added
+- `Ship24ApiException` carries Ship24's `errors` array (`code`, `message`), with `errorCodes()` and
+  `hasErrorCode()`, and the `Retry-After` header as `retryAfter`, with `isRateLimited()`. Built by
+  the new `Ship24ApiException::fromRequestException()`, which every client method now uses. The
+  message and code are unchanged, and `new Ship24ApiException($message, $code, $previous)` still
+  works.
+- `Tracker::$recipientName` and `$recipientPhone`, from the `recipient` the update endpoint
+  returns. Trailing optional constructor parameters.
+
+#### Deprecated
+- `Tracker::$activeUntilDatetime`: no longer part of Ship24's schema, always `null`.
+
+#### Verified correct — no change needed
+- Every integrated path and method, `searchBy` on the tracker endpoints, the `listTrackers()`
+  `page`/`limit` (1–500) bounds, the 100-tracker bulk limit, the search/track request bodies, and
+  every shipment, event, delivery and statistics field the DTOs read. Event `datetime`,
+  `hasNoTime`, `utcOffset` and `delivery.signedBy` are still deprecated and still read only as
+  fallbacks.
+
+### First audit (2026-09-28)
+
 Audited against Ship24's published OpenAPI 3.1 spec (`docs.ship24.com/assets/openapi/ship24-tracking-api.yaml`).
 
 ### Fixed
