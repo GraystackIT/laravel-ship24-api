@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Audited against Ship24's published OpenAPI 3.1 spec (`docs.ship24.com/assets/openapi/ship24-tracking-api.yaml`).
 
-### Fixed
+#### Fixed
 - `GetTrackerRequest`, `UpdateTrackerRequest`, `GetTrackingResultsRequest`, and
   `GetTrackingByTrackingNumberRequest` now `rawurlencode()` the `trackerId`/`trackingNumber`
   path segment before building the endpoint. Ship24's own tracking-number pattern
@@ -60,7 +60,7 @@ Audited against Ship24's published OpenAPI 3.1 spec (`docs.ship24.com/assets/ope
   `Authorization: Bearer {secret}` string comparison, not an HMAC-SHA256 signature as the
   comment previously claimed — the actual `hash_equals()` check was already correct.
 
-### Added
+#### Added
 - `SearchTrackingRequest` / `Ship24Client::searchByTrackingNumber()`: new optional
   `originCountryCode`, `destinationCountryCode`, `destinationPostCode`, `shippingDate`,
   `courierCode` parameters — all documented as "recommended to improve tracking accuracy" for
@@ -75,16 +75,16 @@ Audited against Ship24's published OpenAPI 3.1 spec (`docs.ship24.com/assets/ope
 - `Delivery::$aiPredictiveDeliveryFrom` / `$aiPredictiveDeliveryTo` — Ship24's AI Predictive
   Delivery Date add-on field, absent unless subscribed.
 
-### Changed
+#### Changed
 - `Ship24Client::updateTracker()`'s PHPDoc now lists the full set of updatable fields
   (`courierName`, `trackingUrl`, `recipient.name` were missing) and notes that `courierCode`,
   `originCountryCode`, `destinationCountryCode`, and `shippingDate` become read-only once a
   tracker has gathered shipment data. The code itself was never restricted to the old list —
   this is a documentation correction only.
 
-## [1.0.0] - 2025-04-07
+### Initial version (2025-04-07)
 
-### Added
+#### Added
 - Initial release
 - `Ship24Client` with `createTracker()`, `getTrackingResults()`, and `searchByTrackingNumber()` methods
 - `Tracker`, `Shipment`, `TrackingEvent`, and `TrackingResult` data objects
